@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install hash-locked tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes \
+            -r .github/requirements/check.txt \
+            -r .github/requirements/reuse.txt \
+            -r .github/requirements/zizmor.txt
+
+      - name: Check schemas and golden vectors (offline)
+        run: '"$RUNNER_TEMP/venv/bin/python" -I tools/check_vectors.py'
+
+      - name: Check repository hygiene
+        run: |
+          python3 -I - <<'PY'
+          import os, re, subprocess, sys
+          errors = []
+          if not os.path.islink("CLAUDE.md") or os.readlink("CLAUDE.md") != "AGENTS.md":
+              errors.append("CLAUDE.md must be a symlink to AGENTS.md")
+          home = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")
+          tracked = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True).stdout.decode().split("\0")
+          for path in filter(None, tracked):
+              if home.search(path):
+                  errors.append(f"{path!r}: non-portable home directory in a tracked path name")
+              if os.path.islink(path):
+                  # Check the link text itself; never follow it.
+                  if home.search(os.readlink(path)) or os.path.isabs(os.readlink(path)):
+                      errors.append(f"{path}: symlink target must be relative and portable")
+                  continue
+              with open(path, encoding="utf-8", errors="replace") as fh:
+                  if home.search(fh.read()):
+                      errors.append(f"{path}: non-portable home directory path")
+          for err in errors:
+              print(f"ERROR: {err}", file=sys.stderr)
+          sys.exit(1 if errors else 0)
+          PY
+
+      - name: Verify REUSE licensing compliance
+        run: '"$RUNNER_TEMP/venv/bin/reuse" lint'
+
+      - name: Run zizmor GitHub Actions static analysis
+        run: '"$RUNNER_TEMP/venv/bin/zizmor" --offline .'
