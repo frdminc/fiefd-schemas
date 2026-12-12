@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Freedom Included / Daniel Joseph Barnhart Clark
+# SPDX-License-Identifier: Apache-2.0
+"""Check every schema and golden test vector in this repository, offline.
+
+For each <name>/v<N>/schema.json:
+  - the schema is a valid JSON Schema 2020-12 document whose $id is
+    https://fiefd.com/schemas/<name>/v<N>/schema.json;
+  - every vector under <name>/v<N>/vectors/valid/ passes every layer of the
+    contract, and every vector under vectors/invalid/ fails at exactly the
+    line and layer it declares.
+
+Schemas resolve only from an in-memory registry of this repository's files.
+Nothing is fetched over the network: an unresolved $id or $ref is an error.
+Run with: python3 -I tools/check_vectors.py
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any, Callable
+
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
+
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
+ID_PREFIX = "https://fiefd.com/schemas/"
+VECTOR_NAME_RE = re.compile(r"^[0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.json$")
+LAYERS = ("parse", "schema", "contract", "hash", "chain")
+
+
+class Reject(Exception):
+    """A line was rejected by one layer of a wire contract."""
+
+    def __init__(self, layer: str, detail: str) -> None:
+        assert layer in LAYERS, layer
+        super().__init__(f"{layer}: {detail}")
+        self.layer = layer
+        self.detail = detail
+
+
+# ---------------------------------------------------------------------------
+# Strict JSON (shared by every wire format and by the vector files themselves)
+# ---------------------------------------------------------------------------
+
+MAX_LINE_BYTES = 65536
+MAX_DEPTH = 16
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise Reject("parse", f"duplicate object key {key!r}")
+        out[key] = value
+    return out
+
+
+def _no_constants(token: str) -> Any:
+    raise Reject("parse", f"non-finite number {token}")
+
+
+def _nesting_depth(text: str) -> int:
+    depth = deepest = 0
+    in_string = escaped = False
+    for ch in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "{[":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif ch in "}]":
+            depth -= 1
+    return deepest
+
+
+def strict_parse_line(line: str) -> dict[str, Any]:
+    """Parse one wire line under the shared parse layer, or raise Reject."""
+    raw = line.encode("utf-8")
+    if len(raw) > MAX_LINE_BYTES:
+        raise Reject("parse", f"line is {len(raw)} bytes, limit {MAX_LINE_BYTES}")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise Reject("parse", "UTF-8 byte order mark")
+    for byte, name in ((b"\x00", "NUL"), (b"\r", "CR"), (b"\n", "LF")):
+        if byte in raw:
+            raise Reject("parse", f"line contains a {name} byte")
+    if _nesting_depth(line) > MAX_DEPTH:
+        raise Reject("parse", f"nesting deeper than {MAX_DEPTH}")
+    try:
+        obj = json.loads(line, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
+    except Reject:
+        raise
+    except (ValueError, RecursionError) as exc:
+        raise Reject("parse", f"malformed JSON ({type(exc).__name__})") from exc
+    if not isinstance(obj, dict):
+        raise Reject("parse", "top level is not an object")
+    return obj
+
+
+def load_json_file(path: Path) -> Any:
+    """Load a repository JSON file strictly (no duplicate keys, no NaN)."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
+    except Reject as exc:
+        raise SystemExit(f"{path.relative_to(ROOT)}: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------
+# RFC 8785 JSON Canonicalization Scheme, for the value types the ledger allows
+# (objects, strings, integers, booleans). Written for this repository.
+# ---------------------------------------------------------------------------
+
+_JCS_SHORT_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _jcs_string(s: str) -> str:
+    out = ['"']
+    for ch in s:
+        if ch in _JCS_SHORT_ESCAPES:
+            out.append(_JCS_SHORT_ESCAPES[ch])
+        elif ord(ch) < 0x20:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def jcs(value: Any) -> bytes:
+    """Serialize value with RFC 8785. Rejects types the ledger does not allow."""
+
+    def emit(v: Any) -> str:
+        if v is True:
+            return "true"
+        if v is False:
+            return "false"
+        if type(v) is int:
+            if not -(2**53 - 1) <= v <= 2**53 - 1:
+                raise ValueError("integer outside the I-JSON range")
+            return str(v)
+        if isinstance(v, str):
+            return _jcs_string(v)
+        if isinstance(v, dict):
+            # RFC 8785 section 3.2.3: sort keys by their UTF-16 code units.
+            keys = sorted(v, key=lambda k: k.encode("utf-16-be"))
+            return "{" + ",".join(_jcs_string(k) + ":" + emit(v[k]) for k in keys) + "}"
+        raise ValueError(f"type {type(v).__name__} is not allowed in a ledger record")
+
+    return emit(value).encode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# append-ledger v1 contract, hash and chain layers (see append-ledger/v1/README.md)
+# ---------------------------------------------------------------------------
+
+GENESIS = "sha256:" + "0" * 64
+FORBIDDEN_DATA_KEYS = frozenset(
+    {
+        "api_key", "cmdb", "cmdb_values", "command_output", "content", "contents",
+        "env", "environment", "goal_file", "host_specific", "key_material", "message",
+        "output", "passwd", "password", "private_key", "prompt", "raw_input", "reason",
+        "reason_text", "secret", "secrets", "stderr", "stdout", "token", "typed_text", "vars",
+    }
+)
+_TS_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})")
+
+
+def _walk(value: Any, path: str, visit: Callable[[Any, str], None]) -> None:
+    visit(value, path)
+    if isinstance(value, dict):
+        for key, child in value.items():
+            visit(key, f"{path} key")
+            _walk(child, f"{path}.{key}", visit)
+
+
+def _check_string(s: str, where: str) -> None:
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in s):
+        raise Reject("contract", f"{where}: lone surrogate")
+    if unicodedata.normalize("NFC", s) != s:
+        raise Reject("contract", f"{where}: string is not in Unicode NFC")
+
+
+def ledger_contract(rec: dict[str, Any]) -> None:
+    def visit(value: Any, where: str) -> None:
+        if isinstance(value, float):
+            raise Reject("contract", f"{where}: number not written as an integer")
+        if isinstance(value, str):
+            _check_string(value, where)
+
+    _walk(rec, "record", visit)
+    m = _TS_RE.match(rec["ts"])
+    assert m, "schema layer guarantees the ts shape"
+    try:
+        datetime.datetime(*(int(m.group(i)) for i in range(1, 7)))
+    except ValueError as exc:
+        raise Reject("contract", f"ts is not a real calendar date ({exc})") from exc
+
+    def forbid(value: Any, where: str) -> None:
+        if isinstance(value, dict):
+            for key in value:
+                if key.isascii() and key.lower() in FORBIDDEN_DATA_KEYS:
+                    raise Reject("contract", f"{where}: forbidden data key {key!r}")
+
+    _walk(rec["data"], "data", forbid)
+
+
+def ledger_hash(rec: dict[str, Any]) -> str:
+    unsigned = {k: v for k, v in rec.items() if k != "h"}
+    return "sha256:" + hashlib.sha256(rec["prev"].encode("ascii") + jcs(unsigned)).hexdigest()
+
+
+class AppendLedgerV1:
+    """Layered evaluation of one append-ledger v1 stream."""
+
+    vector_keys = {"description", "lines", "canonical", "profiles"}
+
+    def __init__(self) -> None:
+        self.expect_seq = 1
+        self.expect_prev = GENESIS
+        self.host: str | None = None
+        self.src: str | None = None
+
+    def after_schema(self, rec: dict[str, Any]) -> None:
+        ledger_contract(rec)
+        if rec["h"] != ledger_hash(rec):
+            raise Reject("hash", f"h does not match the record (seq {rec['seq']})")
+        if rec["seq"] != self.expect_seq:
+            raise Reject("chain", f"expected seq {self.expect_seq}, got {rec['seq']}")
+        if rec["prev"] != self.expect_prev:
+            raise Reject("chain", f"prev does not equal the previous record's h (seq {rec['seq']})")
+        if self.host is not None and (rec["host"], rec["src"]) != (self.host, self.src):
+            raise Reject("chain", "host or src changed within one stream")
+        self.host, self.src = rec["host"], rec["src"]
+        self.expect_seq += 1
+        self.expect_prev = rec["h"]
+
+    @staticmethod
+    def check_valid_extras(vector: dict[str, Any], records: list[dict[str, Any]], where: str) -> list[str]:
+        errors = []
+        canonical = vector.get("canonical")
+        if not isinstance(canonical, list) or len(canonical) != len(records):
+            return [f"{where}: 'canonical' must list one string per line"]
+        for i, (rec, expected) in enumerate(zip(records, canonical)):
+            actual = jcs({k: v for k, v in rec.items() if k != "h"}).decode("utf-8")
+            if actual != expected:
+                errors.append(f"{where}: canonical[{i}] differs from the JCS of line {i} without h")
+        return errors
+
+
+RULES: dict[str, type] = {"append-ledger/v1": AppendLedgerV1}
+
+
+# ---------------------------------------------------------------------------
+# Driver
+# ---------------------------------------------------------------------------
+
+
+def evaluate(lines: list[str], validator: Draft202012Validator, rules_cls: type) -> tuple[list[dict[str, Any]], tuple[int, Reject] | None]:
+    rules = rules_cls()
+    records = []
+    for i, line in enumerate(lines):
+        try:
+            rec = strict_parse_line(line)
+            errs = sorted(validator.iter_errors(rec), key=lambda e: list(e.absolute_path))
+            if errs:
+                path = "/".join(str(p) for p in errs[0].absolute_path) or "(root)"
+                raise Reject("schema", f"{path}: {errs[0].message[:200]}")
+            rules.after_schema(rec)
+        except Reject as rej:
+            return records, (i, rej)
+        records.append(rec)
+    return records, None
+
+
+def check_vector(path: Path, validator: Draft202012Validator, rules_cls: type, valid: bool) -> list[str]:
+    where = str(path.relative_to(ROOT))
+    if not VECTOR_NAME_RE.match(path.name):
+        return [f"{where}: file name must look like 001-short-name.json"]
+    vector = load_json_file(path)
+    allowed = rules_cls.vector_keys if valid else {"description", "lines", "error"}
+    if not isinstance(vector, dict) or not {"description", "lines"} <= set(vector) <= allowed:
+        return [f"{where}: keys must be a subset of {sorted(allowed)} including description and lines"]
+    lines = vector["lines"]
+    if not isinstance(lines, list) or not lines or not all(isinstance(x, str) for x in lines):
+        return [f"{where}: 'lines' must be a non-empty list of strings"]
+    records, failure = evaluate(lines, validator, rules_cls)
+    if valid:
+        if failure is not None:
+            return [f"{where}: valid vector rejected at line {failure[0]}: {failure[1]}"]
+        profiles = vector.get("profiles", [])
+        if not isinstance(profiles, list) or not all(isinstance(p, str) for p in profiles):
+            return [f"{where}: 'profiles' must be a list of strings"]
+        return rules_cls.check_valid_extras(vector, records, where)
+    expected = vector.get("error")
+    if not isinstance(expected, dict) or set(expected) != {"line", "layer"} or expected["layer"] not in LAYERS:
+        return [f"{where}: 'error' must be {{\"line\": <index>, \"layer\": one of {list(LAYERS)}}}"]
+    if failure is None:
+        return [f"{where}: invalid vector was accepted"]
+    line, rej = failure
+    if (line, rej.layer) != (expected["line"], expected["layer"]):
+        return [f"{where}: expected rejection at line {expected['line']} by {expected['layer']}, got line {line} by {rej}"]
+    return []
+
+
+def main() -> int:
+    schema_paths = sorted(ROOT.glob("*/v*/schema.json"))
+    if not schema_paths:
+        print("ERROR: no schemas found", file=sys.stderr)
+        return 1
+    schemas = {}
+    for path in schema_paths:
+        schemas[path] = load_json_file(path)
+    registry = Registry().with_resources(
+        (doc.get("$id", ""), Resource.from_contents(doc, default_specification=DRAFT202012)) for doc in schemas.values()
+    )
+    errors: list[str] = []
+    checked = 0
+    for path, schema in schemas.items():
+        rel = path.relative_to(ROOT)
+        key = f"{rel.parts[0]}/{rel.parts[1]}"
+        if schema.get("$schema") != SCHEMA_DIALECT:
+            errors.append(f"{rel}: $schema must be {SCHEMA_DIALECT}")
+        if schema.get("$id") != f"{ID_PREFIX}{key}/schema.json":
+            errors.append(f"{rel}: $id must be {ID_PREFIX}{key}/schema.json")
+        Draft202012Validator.check_schema(schema)
+        rules_cls = RULES.get(key)
+        if rules_cls is None:
+            errors.append(f"{rel}: no contract rules registered in tools/check_vectors.py for {key}")
+            continue
+        validator = Draft202012Validator(schema, registry=registry)
+        for kind in ("valid", "invalid"):
+            vectors = sorted((path.parent / "vectors" / kind).glob("*"))
+            if not vectors:
+                errors.append(f"{rel.parent}/vectors/{kind}/ has no vectors")
+            for vpath in vectors:
+                errors.extend(check_vector(vpath, validator, rules_cls, valid=(kind == "valid")))
+                checked += 1
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    if errors:
+        return 1
+    print(f"OK: {len(schemas)} schema(s), {checked} vector(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

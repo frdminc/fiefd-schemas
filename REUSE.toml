@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Freedom Included / Daniel Joseph Barnhart Clark
+# SPDX-License-Identifier: CC0-1.0
+#
+# REUSE 3.x licensing metadata (https://reuse.software/spec-3.3/).
+# Every first-party file here is Apache-2.0, so any project can vendor it.
+# No GPL code may enter this repository. When several annotations match a
+# file, the last matching one applies.
+
+version = 1
+
+[[annotations]]
+path = ["**"]
+SPDX-FileCopyrightText = "2026 Freedom Included / Daniel Joseph Barnhart Clark"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Trivial configuration with no creative content.
+[[annotations]]
+path = [".gitignore", ".github/CODEOWNERS"]
+SPDX-FileCopyrightText = "2026 Freedom Included / Daniel Joseph Barnhart Clark"
+SPDX-License-Identifier = "CC0-1.0"
