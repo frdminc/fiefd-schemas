@@ -5,6 +5,6 @@
   ],
   "error": {
     "line": 0,
-    "layer": "contract"
+    "layer": "parse"
   }
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fiefd.com/schemas/append-ledger/v1/schema.json",
   "title": "append-ledger v1 envelope",
-  "description": "One sealed record of a tamper-evident, hash-chained, append-only ledger stream, carried as one JSON object per line. This schema is only part of the contract: the parse, contract, hash and chain rules in README.md are normative too, and JSON Schema cannot express them. A record is valid only if it passes every layer. $id is an identifier, not a download location: consumers resolve it from a vendored, lock-verified copy in an offline registry with remote retrieval disabled.",
+  "description": "One sealed record of a tamper-evident, hash-chained, append-only ledger stream, carried as one JSON object per line. This schema is only part of the contract: the parse, contract, hash and chain rules in README.md are normative too, and JSON Schema cannot express them. A record is valid only if it passes every layer, including the rule that each line is exactly the RFC 8785 (JCS) serialization of its record. $id is an identifier, not a download location: consumers resolve it from a vendored, lock-verified copy in an offline registry with remote retrieval disabled.",
   "type": "object",
   "required": ["v", "src", "host", "boot_id", "seq", "ts", "mono_ms", "prev", "type", "data", "h"],
   "additionalProperties": false,
@@ -95,7 +95,7 @@
       ]
     },
     "safeInteger": {
-      "description": "An integer in the interoperable range of RFC 8785 / I-JSON. It must be written without a fraction or exponent part (contract layer).",
+      "description": "An integer in the interoperable range of RFC 8785 / I-JSON. Its token must be a plain integer, with no fraction, exponent, -0 or leading zero (parse layer).",
       "type": "integer",
       "minimum": -9007199254740991,
       "maximum": 9007199254740991

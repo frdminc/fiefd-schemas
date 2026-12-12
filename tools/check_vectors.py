@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import hmac
 import json
 import re
 import sys
@@ -68,6 +69,25 @@ def _no_constants(token: str) -> Any:
     raise Reject("parse", f"non-finite number {token}")
 
 
+MAX_SAFE_INT = 2**53 - 1
+_INT_TOKEN_RE = re.compile(r"^(?:0|-?[1-9][0-9]{0,15})$")
+
+
+def _int_token(token: str) -> int:
+    # Checked on the token itself, before any conversion, so every language
+    # rejects the same inputs: no -0, no leading zeros, at most 16 digits.
+    if not _INT_TOKEN_RE.match(token):
+        raise Reject("parse", f"integer token {token[:24]!r} is not allowed")
+    value = int(token)
+    if not -MAX_SAFE_INT <= value <= MAX_SAFE_INT:
+        raise Reject("parse", f"integer {token} is outside +/-(2^53 - 1)")
+    return value
+
+
+def _no_fraction(token: str) -> Any:
+    raise Reject("parse", f"number {token[:24]!r} has a fraction or exponent part")
+
+
 def _nesting_depth(text: str) -> int:
     depth = deepest = 0
     in_string = escaped = False
@@ -89,9 +109,8 @@ def _nesting_depth(text: str) -> int:
     return deepest
 
 
-def strict_parse_line(line: str) -> dict[str, Any]:
-    """Parse one wire line under the shared parse layer, or raise Reject."""
-    raw = line.encode("utf-8")
+def strict_parse_line(raw: bytes) -> dict[str, Any]:
+    """Parse one wire line (bytes, without its LF) under the shared parse layer, or raise Reject."""
     if len(raw) > MAX_LINE_BYTES:
         raise Reject("parse", f"line is {len(raw)} bytes, limit {MAX_LINE_BYTES}")
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -99,10 +118,20 @@ def strict_parse_line(line: str) -> dict[str, Any]:
     for byte, name in ((b"\x00", "NUL"), (b"\r", "CR"), (b"\n", "LF")):
         if byte in raw:
             raise Reject("parse", f"line contains a {name} byte")
+    try:
+        line = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise Reject("parse", "line is not valid UTF-8") from exc
     if _nesting_depth(line) > MAX_DEPTH:
         raise Reject("parse", f"nesting deeper than {MAX_DEPTH}")
     try:
-        obj = json.loads(line, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
+        obj = json.loads(
+            line,
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_no_constants,
+            parse_int=_int_token,
+            parse_float=_no_fraction,
+        )
     except Reject:
         raise
     except (ValueError, RecursionError) as exc:
@@ -196,10 +225,8 @@ def _check_string(s: str, where: str) -> None:
         raise Reject("contract", f"{where}: string is not in Unicode NFC")
 
 
-def ledger_contract(rec: dict[str, Any]) -> None:
+def ledger_contract(rec: dict[str, Any], raw: bytes) -> None:
     def visit(value: Any, where: str) -> None:
-        if isinstance(value, float):
-            raise Reject("contract", f"{where}: number not written as an integer")
         if isinstance(value, str):
             _check_string(value, where)
 
@@ -218,6 +245,8 @@ def ledger_contract(rec: dict[str, Any]) -> None:
                     raise Reject("contract", f"{where}: forbidden data key {key!r}")
 
     _walk(rec["data"], "data", forbid)
+    if raw != jcs(rec):
+        raise Reject("contract", "line is not the RFC 8785 (JCS) serialization of the record")
 
 
 def ledger_hash(rec: dict[str, Any]) -> str:
@@ -228,7 +257,7 @@ def ledger_hash(rec: dict[str, Any]) -> str:
 class AppendLedgerV1:
     """Layered evaluation of one append-ledger v1 stream."""
 
-    vector_keys = {"description", "lines", "canonical", "profiles"}
+    vector_keys = {"description", "lines", "lines_hex", "canonical", "profiles"}
 
     def __init__(self) -> None:
         self.expect_seq = 1
@@ -236,13 +265,14 @@ class AppendLedgerV1:
         self.host: str | None = None
         self.src: str | None = None
 
-    def after_schema(self, rec: dict[str, Any]) -> None:
-        ledger_contract(rec)
-        if rec["h"] != ledger_hash(rec):
+    def after_schema(self, rec: dict[str, Any], raw: bytes) -> None:
+        ledger_contract(rec, raw)
+        # Digests are schema-validated ASCII here; compare in constant time as README.md requires.
+        if not hmac.compare_digest(rec["h"].encode("ascii"), ledger_hash(rec).encode("ascii")):
             raise Reject("hash", f"h does not match the record (seq {rec['seq']})")
         if rec["seq"] != self.expect_seq:
             raise Reject("chain", f"expected seq {self.expect_seq}, got {rec['seq']}")
-        if rec["prev"] != self.expect_prev:
+        if not hmac.compare_digest(rec["prev"].encode("ascii"), self.expect_prev.encode("ascii")):
             raise Reject("chain", f"prev does not equal the previous record's h (seq {rec['seq']})")
         if self.host is not None and (rec["host"], rec["src"]) != (self.host, self.src):
             raise Reject("chain", "host or src changed within one stream")
@@ -271,7 +301,7 @@ RULES: dict[str, type] = {"append-ledger/v1": AppendLedgerV1}
 # ---------------------------------------------------------------------------
 
 
-def evaluate(lines: list[str], validator: Draft202012Validator, rules_cls: type) -> tuple[list[dict[str, Any]], tuple[int, Reject] | None]:
+def evaluate(lines: list[bytes], validator: Draft202012Validator, rules_cls: type) -> tuple[list[dict[str, Any]], tuple[int, Reject] | None]:
     rules = rules_cls()
     records = []
     for i, line in enumerate(lines):
@@ -281,7 +311,7 @@ def evaluate(lines: list[str], validator: Draft202012Validator, rules_cls: type)
             if errs:
                 path = "/".join(str(p) for p in errs[0].absolute_path) or "(root)"
                 raise Reject("schema", f"{path}: {errs[0].message[:200]}")
-            rules.after_schema(rec)
+            rules.after_schema(rec, line)
         except Reject as rej:
             return records, (i, rej)
         records.append(rec)
@@ -293,12 +323,18 @@ def check_vector(path: Path, validator: Draft202012Validator, rules_cls: type, v
     if not VECTOR_NAME_RE.match(path.name):
         return [f"{where}: file name must look like 001-short-name.json"]
     vector = load_json_file(path)
-    allowed = rules_cls.vector_keys if valid else {"description", "lines", "error"}
-    if not isinstance(vector, dict) or not {"description", "lines"} <= set(vector) <= allowed:
-        return [f"{where}: keys must be a subset of {sorted(allowed)} including description and lines"]
-    lines = vector["lines"]
-    if not isinstance(lines, list) or not lines or not all(isinstance(x, str) for x in lines):
-        return [f"{where}: 'lines' must be a non-empty list of strings"]
+    allowed = rules_cls.vector_keys if valid else {"description", "lines", "lines_hex", "error"}
+    if not isinstance(vector, dict) or "description" not in vector or not set(vector) <= allowed:
+        return [f"{where}: keys must be a subset of {sorted(allowed)} including description"]
+    if ("lines" in vector) == ("lines_hex" in vector):
+        return [f"{where}: give exactly one of 'lines' or 'lines_hex'"]
+    given = vector.get("lines", vector.get("lines_hex"))
+    if not isinstance(given, list) or not given or not all(isinstance(x, str) for x in given):
+        return [f"{where}: 'lines' or 'lines_hex' must be a non-empty list of strings"]
+    try:
+        lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
+    except ValueError:
+        return [f"{where}: 'lines_hex' entries must be hex strings"]
     records, failure = evaluate(lines, validator, rules_cls)
     if valid:
         if failure is not None:

@@ -1,6 +1,6 @@
 # append-ledger v1
 
-A tamper-evident, hash-chained, append-only ledger stream. Each record is one JSON object on one line. Producers keep a local spool and ship it to an append-only sink. The sink, and anyone who reads its copy later, can then detect edited, deleted, reordered, forked or replayed records.
+A tamper-evident, hash-chained, append-only ledger stream. Each record is one JSON object on one line. Producers keep a local spool and ship it to an append-only sink. The sink, and anyone who reads its copy later, can then detect records that were edited, reordered, forked or replayed, or deleted from the middle of a stream. Deleting records from the end leaves a valid shorter stream. To detect that, compare the last `seq` and `h` with a tip you trust independently, such as the sink's copy or a retained checkpoint.
 
 The envelope comes from the shared audit contract in [`frdminc/djbclark-ade#1013`](https://github.com/frdminc/djbclark-ade/issues/1013) and [`frdminc/tendcf#119`](https://github.com/frdminc/tendcf/issues/119). The tendcf `tools/audit_log.py` reference implementation, which is GPL-3.0-or-later and not part of this repository, is the first producer. Other implementations, such as Rust in `sudo-secretspec`, are written against this contract and these vectors.
 
@@ -13,10 +13,11 @@ A record is valid only if it passes all five layers in order. A rejection names 
 Each line is one UTF-8 JSON text ([RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)), and the parser rejects:
 
 - lines longer than 65536 bytes;
-- a UTF-8 byte order mark, any NUL, CR or LF byte inside the line, and invalid UTF-8;
+- a UTF-8 byte order mark, any NUL, CR or LF byte inside the line, and invalid UTF-8 (including encoded surrogates);
 - duplicate object keys, `NaN`, `Infinity`, and unescaped control characters in strings;
 - nesting deeper than 16 levels of objects or arrays (the envelope itself is level 1);
-- a top level that is not an object.
+- a top level that is not an object;
+- any number token that is not a plain integer: a token must match `0|-?[1-9][0-9]{0,15}` and lie within ±(2^53 - 1). That rules out fractions, exponents, `-0`, leading zeros and longer tokens. Check the token text before converting it, so that a token such as `1.00000000000000001` is rejected rather than rounded to `1`.
 
 ### 2. Schema
 
@@ -37,10 +38,10 @@ Validators MUST load `schema.json` from a vendored, lock-verified copy in an off
 
 These rules cannot be expressed in JSON Schema:
 
-- every number is written as an integer, without a fraction or exponent part (`1.0` and `1e3` are rejected even though JSON Schema treats them as integers);
 - every string and key is in Unicode NFC and contains no lone surrogate (for example, an escaped `\ud800`);
 - `ts` names a real calendar date and time (no 30 February);
-- no key anywhere in `data` equals one of the following names, compared ASCII case-insensitively: `api_key`, `cmdb`, `cmdb_values`, `command_output`, `content`, `contents`, `env`, `environment`, `goal_file`, `host_specific`, `key_material`, `message`, `output`, `passwd`, `password`, `private_key`, `prompt`, `raw_input`, `reason`, `reason_text`, `secret`, `secrets`, `stderr`, `stdout`, `token`, `typed_text`, `vars`. A ledger records that something happened, never secret values or free text.
+- no key anywhere in `data` equals one of the following names, compared ASCII case-insensitively: `api_key`, `cmdb`, `cmdb_values`, `command_output`, `content`, `contents`, `env`, `environment`, `goal_file`, `host_specific`, `key_material`, `message`, `output`, `passwd`, `password`, `private_key`, `prompt`, `raw_input`, `reason`, `reason_text`, `secret`, `secrets`, `stderr`, `stdout`, `token`, `typed_text`, `vars`. A ledger records that something happened, never secret values or free text;
+- the line is exactly the JCS serialization (see Hash) of the whole record, `h` included. A sink can then compare and deduplicate lines byte for byte, and no two writers produce different bytes for the same record.
 
 ### 4. Hash
 
@@ -48,7 +49,7 @@ These rules cannot be expressed in JSON Schema:
 h = "sha256:" + lowercase_hex( SHA-256( ASCII(prev) || JCS(record without h) ) )
 ```
 
-`JCS` is the JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)): object keys are sorted by their UTF-16 code units, there is no whitespace, strings escape only `"`, `\` and control characters, and integers are written in plain decimal. The hash covers the canonical form, not the wire bytes, so a record written with another key order or spacing still verifies. Compare digests in constant time.
+`JCS` is the JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)): object keys are sorted by their UTF-16 code units, there is no whitespace, strings escape only `"`, `\` and control characters, and integers are written in plain decimal. The hash input is the canonical form of the record without `h`. The contract layer separately requires the line itself to be canonical. Compare digests in constant time.
 
 ### 5. Chain
 
@@ -85,7 +86,8 @@ printf '%s%s' 'sha256:0000000000000000000000000000000000000000000000000000000000
 Each file in `vectors/valid/` and `vectors/invalid/` is a JSON object:
 
 - `description`: what the vector tests;
-- `lines`: the wire lines of one stream, in order, as JSON strings. A string can hold bytes a parsed object cannot, such as a byte order mark, a duplicate key or `NaN`;
+- `lines`: the wire lines of one stream, in order, as JSON strings, without the trailing LF. A string can hold text a parsed object cannot, such as a byte order mark, a duplicate key or `NaN`;
+- `lines_hex` (instead of `lines`): the same, as lowercase hex of the raw bytes, for lines that are not valid UTF-8;
 - `canonical` (valid only): the JCS form of each line's record without `h`, so implementations can compare canonicalization separately from hashing;
 - `profiles` (valid only, optional): producer profiles that also accept this vector. A producer with a stricter profile runs only the valid vectors tagged with its name, but MUST reject every invalid vector;
 - `error` (invalid only): `{"line": <0-based index>, "layer": "parse" | "schema" | "contract" | "hash" | "chain"}`, the first line that fails and the first layer it fails. Every line before it is valid. An implementation MUST reject the stream. It SHOULD reject at the same line and layer, but a stricter profile may reject earlier.

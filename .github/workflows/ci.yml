@@ -33,18 +33,23 @@ jobs:
       - name: Check repository hygiene
         run: |
           python3 -I - <<'PY'
-          import os, re, sys
-          from pathlib import Path
+          import os, re, subprocess, sys
           errors = []
-          if not Path("CLAUDE.md").is_symlink() or os.readlink("CLAUDE.md") != "AGENTS.md":
+          if not os.path.islink("CLAUDE.md") or os.readlink("CLAUDE.md") != "AGENTS.md":
               errors.append("CLAUDE.md must be a symlink to AGENTS.md")
-          home = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")
-          for path in Path(".").rglob("*"):
-              if ".git" in path.parts or not path.is_file() or path.is_symlink():
+          home = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")
+          tracked = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True).stdout.decode().split("\0")
+          for path in filter(None, tracked):
+              if home.search(path):
+                  errors.append(f"{path!r}: non-portable home directory in a tracked path name")
+              if os.path.islink(path):
+                  # Check the link text itself; never follow it.
+                  if home.search(os.readlink(path)) or os.path.isabs(os.readlink(path)):
+                      errors.append(f"{path}: symlink target must be relative and portable")
                   continue
-              text = path.read_text(encoding="utf-8", errors="replace")
-              if home.search(text):
-                  errors.append(f"{path}: non-portable home directory path")
+              with open(path, encoding="utf-8", errors="replace") as fh:
+                  if home.search(fh.read()):
+                      errors.append(f"{path}: non-portable home directory path")
           for err in errors:
               print(f"ERROR: {err}", file=sys.stderr)
           sys.exit(1 if errors else 0)
