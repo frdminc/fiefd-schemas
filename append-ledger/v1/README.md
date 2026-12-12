@@ -31,6 +31,7 @@ The record validates against [`schema.json`](schema.json) (JSON Schema 2020-12).
 - `seq` 1 uses the genesis `prev` (`sha256:` followed by 64 zeros), and no later record does;
 - `data` is an object. Its values are strings, integers in ±(2^53 - 1), booleans, or objects, recursively. Arrays, `null` and fractions are not allowed;
 - every string, including every key, is at most 256 code points and contains no C0 control character or DEL.
+- `src`, `host`, `boot_id`, `ts`, `type`, `prev` and `h` contain printable ASCII only (U+0020 to U+007E). This is checked without anchors, so it does not depend on how a regex engine treats `$` before line terminators such as U+2028.
 
 Validators MUST load `schema.json` from a vendored, lock-verified copy in an offline schema registry with remote retrieval disabled. `$id` (`https://fiefd.com/schemas/append-ledger/v1/schema.json`) is an identifier, not a download location, so an unresolved `$id` or `$ref` MUST fail closed.
 
