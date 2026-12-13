@@ -1,0 +1,7 @@
+{
+  "description": "A setting is null. Omit a setting instead.",
+  "document": "{\n  \"watchdog\": null\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

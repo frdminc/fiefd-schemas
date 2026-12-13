@@ -1,0 +1,7 @@
+{
+  "description": "The file starts with a UTF-8 byte order mark.",
+  "document": "\ufeff{\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "parse"
+  }
+}

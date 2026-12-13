@@ -1,0 +1,7 @@
+{
+  "description": "A setting key with uppercase letters.",
+  "document": "{\n  \"Watchdog\": true\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

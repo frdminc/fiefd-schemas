@@ -1,0 +1,7 @@
+{
+  "description": "schema is 2.",
+  "document": "{\"schema\":2,\"ts\":1797120000,\"success\":true,\"applied\":8,\"skipped\":0,\"errors\":[],\"message\":\"Applied 8 preferences, skipped 0\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}",
+  "error": {
+    "layer": "schema"
+  }
+}

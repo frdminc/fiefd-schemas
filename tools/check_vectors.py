@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 ID_PREFIX = "https://fiefd.com/schemas/"
 VECTOR_NAME_RE = re.compile(r"^[0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.json$")
-LAYERS = ("parse", "schema", "contract", "hash", "chain")
+LAYERS = ("parse", "schema", "contract", "hash", "chain", "app")
 
 
 class Reject(Exception):
@@ -111,17 +111,26 @@ def _nesting_depth(text: str) -> int:
 
 def strict_parse_line(raw: bytes) -> dict[str, Any]:
     """Parse one wire line (bytes, without its LF) under the shared parse layer, or raise Reject."""
+    return _strict_loads(raw, forbidden=((b"\x00", "NUL"), (b"\r", "CR"), (b"\n", "LF")))
+
+
+def strict_parse_document(raw: bytes) -> dict[str, Any]:
+    """Parse one whole JSON document (a file); CR and LF are ordinary whitespace here."""
+    return _strict_loads(raw, forbidden=((b"\x00", "NUL"),))
+
+
+def _strict_loads(raw: bytes, *, forbidden: tuple[tuple[bytes, str], ...]) -> dict[str, Any]:
     if len(raw) > MAX_LINE_BYTES:
-        raise Reject("parse", f"line is {len(raw)} bytes, limit {MAX_LINE_BYTES}")
+        raise Reject("parse", f"input is {len(raw)} bytes, limit {MAX_LINE_BYTES}")
     if raw.startswith(b"\xef\xbb\xbf"):
         raise Reject("parse", "UTF-8 byte order mark")
-    for byte, name in ((b"\x00", "NUL"), (b"\r", "CR"), (b"\n", "LF")):
+    for byte, name in forbidden:
         if byte in raw:
-            raise Reject("parse", f"line contains a {name} byte")
+            raise Reject("parse", f"input contains a {name} byte")
     try:
         line = raw.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
-        raise Reject("parse", "line is not valid UTF-8") from exc
+        raise Reject("parse", "input is not valid UTF-8") from exc
     if _nesting_depth(line) > MAX_DEPTH:
         raise Reject("parse", f"nesting deeper than {MAX_DEPTH}")
     try:
@@ -280,6 +289,38 @@ class AppendLedgerV1:
         self.expect_seq += 1
         self.expect_prev = rec["h"]
 
+    @classmethod
+    def check(cls, vector: dict[str, Any], validator: Draft202012Validator, registry: Registry, valid: bool, where: str) -> list[str]:
+        allowed = cls.vector_keys if valid else {"description", "lines", "lines_hex", "error"}
+        if not set(vector) <= allowed:
+            return [f"{where}: keys must be a subset of {sorted(allowed)}"]
+        if ("lines" in vector) == ("lines_hex" in vector):
+            return [f"{where}: give exactly one of 'lines' or 'lines_hex'"]
+        given = vector.get("lines", vector.get("lines_hex"))
+        if not isinstance(given, list) or not given or not all(isinstance(x, str) for x in given):
+            return [f"{where}: 'lines' or 'lines_hex' must be a non-empty list of strings"]
+        try:
+            lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
+        except ValueError:
+            return [f"{where}: 'lines_hex' entries must be hex strings"]
+        records, failure = evaluate(lines, validator, cls)
+        if valid:
+            if failure is not None:
+                return [f"{where}: valid vector rejected at line {failure[0]}: {failure[1]}"]
+            profiles = vector.get("profiles", [])
+            if not isinstance(profiles, list) or not all(isinstance(p, str) for p in profiles):
+                return [f"{where}: 'profiles' must be a list of strings"]
+            return cls.check_valid_extras(vector, records, where)
+        expected = vector.get("error")
+        if not isinstance(expected, dict) or set(expected) != {"line", "layer"} or expected["layer"] not in LAYERS:
+            return [f"{where}: 'error' must be {{\"line\": <index>, \"layer\": one of {list(LAYERS)}}}"]
+        if failure is None:
+            return [f"{where}: invalid vector was accepted"]
+        line, rej = failure
+        if (line, rej.layer) != (expected["line"], expected["layer"]):
+            return [f"{where}: expected rejection at line {expected['line']} by {expected['layer']}, got line {line} by {rej}"]
+        return []
+
     @staticmethod
     def check_valid_extras(vector: dict[str, Any], records: list[dict[str, Any]], where: str) -> list[str]:
         errors = []
@@ -291,9 +332,6 @@ class AppendLedgerV1:
             if actual != expected:
                 errors.append(f"{where}: canonical[{i}] differs from the JCS of line {i} without h")
         return errors
-
-
-RULES: dict[str, type] = {"append-ledger/v1": AppendLedgerV1}
 
 
 # ---------------------------------------------------------------------------
@@ -318,40 +356,86 @@ def evaluate(lines: list[bytes], validator: Draft202012Validator, rules_cls: typ
     return records, None
 
 
-def check_vector(path: Path, validator: Draft202012Validator, rules_cls: type, valid: bool) -> list[str]:
+def check_vector(path: Path, validator: Draft202012Validator, registry: Registry, rules_cls: type, valid: bool) -> list[str]:
     where = str(path.relative_to(ROOT))
     if not VECTOR_NAME_RE.match(path.name):
         return [f"{where}: file name must look like 001-short-name.json"]
     vector = load_json_file(path)
-    allowed = rules_cls.vector_keys if valid else {"description", "lines", "lines_hex", "error"}
-    if not isinstance(vector, dict) or "description" not in vector or not set(vector) <= allowed:
-        return [f"{where}: keys must be a subset of {sorted(allowed)} including description"]
-    if ("lines" in vector) == ("lines_hex" in vector):
-        return [f"{where}: give exactly one of 'lines' or 'lines_hex'"]
-    given = vector.get("lines", vector.get("lines_hex"))
-    if not isinstance(given, list) or not given or not all(isinstance(x, str) for x in given):
-        return [f"{where}: 'lines' or 'lines_hex' must be a non-empty list of strings"]
-    try:
-        lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
-    except ValueError:
-        return [f"{where}: 'lines_hex' entries must be hex strings"]
-    records, failure = evaluate(lines, validator, rules_cls)
-    if valid:
-        if failure is not None:
-            return [f"{where}: valid vector rejected at line {failure[0]}: {failure[1]}"]
-        profiles = vector.get("profiles", [])
-        if not isinstance(profiles, list) or not all(isinstance(p, str) for p in profiles):
-            return [f"{where}: 'profiles' must be a list of strings"]
-        return rules_cls.check_valid_extras(vector, records, where)
-    expected = vector.get("error")
-    if not isinstance(expected, dict) or set(expected) != {"line", "layer"} or expected["layer"] not in LAYERS:
-        return [f"{where}: 'error' must be {{\"line\": <index>, \"layer\": one of {list(LAYERS)}}}"]
-    if failure is None:
-        return [f"{where}: invalid vector was accepted"]
-    line, rej = failure
-    if (line, rej.layer) != (expected["line"], expected["layer"]):
-        return [f"{where}: expected rejection at line {expected['line']} by {expected['layer']}, got line {line} by {rej}"]
-    return []
+    if not isinstance(vector, dict) or "description" not in vector:
+        return [f"{where}: a vector is an object with a description"]
+    return rules_cls.check(vector, validator, registry, valid, where)
+
+
+def _schema_errors(validator: Draft202012Validator, instance: Any) -> str | None:
+    errs = sorted(validator.iter_errors(instance), key=lambda e: list(e.absolute_path))
+    if not errs:
+        return None
+    path = "/".join(str(p) for p in errs[0].absolute_path) or "(root)"
+    return f"{path}: {errs[0].message[:200]}"
+
+
+class DocumentRules:
+    """Schemas whose vectors are one whole JSON document: layers parse, schema, then app profiles."""
+
+    apps: dict[str, str] = {}
+
+    @classmethod
+    def check(cls, vector: dict[str, Any], validator: Draft202012Validator, registry: Registry, valid: bool, where: str) -> list[str]:
+        allowed = {"description", "document", "document_hex", "apps"} if valid else {"description", "document", "document_hex", "app", "error"}
+        if not set(vector) <= allowed:
+            return [f"{where}: keys must be a subset of {sorted(allowed)}"]
+        if ("document" in vector) == ("document_hex" in vector):
+            return [f"{where}: give exactly one of 'document' or 'document_hex'"]
+        given = vector.get("document", vector.get("document_hex"))
+        if not isinstance(given, str):
+            return [f"{where}: 'document' or 'document_hex' must be a string"]
+        try:
+            raw = bytes.fromhex(given) if "document_hex" in vector else given.encode("utf-8")
+        except ValueError:
+            return [f"{where}: 'document_hex' must be a hex string"]
+        names = vector.get("apps", []) if valid else ([vector["app"]] if "app" in vector else [])
+        if not isinstance(names, list) or any(n not in cls.apps for n in names):
+            return [f"{where}: unknown app profile; known: {sorted(cls.apps)}"]
+        app_validators = {n: Draft202012Validator({"$ref": cls.apps[n]}, registry=registry) for n in names}
+        failure: Reject | None = None
+        try:
+            doc = strict_parse_document(raw)
+            problem = _schema_errors(validator, doc)
+            if problem:
+                raise Reject("schema", problem)
+            for name, app_validator in app_validators.items():
+                problem = _schema_errors(app_validator, doc)
+                if problem:
+                    raise Reject("app", f"{name}: {problem}")
+        except Reject as rej:
+            failure = rej
+        if valid:
+            return [f"{where}: valid vector rejected: {failure}"] if failure else []
+        expected = vector.get("error")
+        if not isinstance(expected, dict) or set(expected) != {"layer"} or expected["layer"] not in ("parse", "schema", "app"):
+            return [f"{where}: 'error' must be {{\"layer\": \"parse\" | \"schema\" | \"app\"}}"]
+        if (expected["layer"] == "app") != ("app" in vector):
+            return [f"{where}: name the app profile with 'app' exactly when the layer is app"]
+        if failure is None:
+            return [f"{where}: invalid vector was accepted"]
+        if failure.layer != expected["layer"]:
+            return [f"{where}: expected rejection by {expected['layer']}, got {failure}"]
+        return []
+
+
+class FleetProfileV1(DocumentRules):
+    apps = {"shizuku": "https://fiefd.com/schemas/fleet-profile/v1/schema.json#shizuku"}
+
+
+class FleetApplyReportV1(DocumentRules):
+    apps: dict[str, str] = {}
+
+
+RULES: dict[str, type] = {
+    "append-ledger/v1": AppendLedgerV1,
+    "fleet-profile/v1": FleetProfileV1,
+    "fleet-apply-report/v1": FleetApplyReportV1,
+}
 
 
 def main() -> int:
@@ -385,7 +469,7 @@ def main() -> int:
             if not vectors:
                 errors.append(f"{rel.parent}/vectors/{kind}/ has no vectors")
             for vpath in vectors:
-                errors.extend(check_vector(vpath, validator, rules_cls, valid=(kind == "valid")))
+                errors.extend(check_vector(vpath, validator, registry, rules_cls, valid=(kind == "valid")))
                 checked += 1
     for err in errors:
         print(f"ERROR: {err}", file=sys.stderr)

@@ -1,0 +1,8 @@
+{
+  "description": "tcp_port is 0.",
+  "document": "{\n  \"tcp_port\": 0\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

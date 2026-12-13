@@ -1,0 +1,7 @@
+{
+  "description": "_meta is a string.",
+  "document": "{\n  \"_meta\": \"Example\",\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

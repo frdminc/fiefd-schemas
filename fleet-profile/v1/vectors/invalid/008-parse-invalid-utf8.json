@@ -1,0 +1,7 @@
+{
+  "description": "update_mode contains the byte 0xFF, which is never valid UTF-8.",
+  "document_hex": "7b227570646174655f6d6f6465223a20227374ff61626c65227d",
+  "error": {
+    "layer": "parse"
+  }
+}

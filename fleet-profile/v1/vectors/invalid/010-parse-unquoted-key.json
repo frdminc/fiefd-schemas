@@ -1,0 +1,7 @@
+{
+  "description": "An unquoted key.",
+  "document": "{watchdog: true}",
+  "error": {
+    "layer": "parse"
+  }
+}

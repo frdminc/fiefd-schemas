@@ -1,0 +1,4 @@
+{
+  "description": "The profile was never read, so profile_sha256 is an explicit null. Written as org.json writes it, with / escaped as \\/.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":false,\"applied\":0,\"skipped\":0,\"errors\":[\"Path not allowed\"],\"message\":\"Profile must be under \\/data\\/user\\/0\\/af.shizuku.manager\\/files\\/fleet\",\"profile_sha256\":null,\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}"
+}

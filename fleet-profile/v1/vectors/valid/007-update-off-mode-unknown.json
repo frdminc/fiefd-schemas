@@ -1,0 +1,7 @@
+{
+  "description": "The remaining canonical enum values.",
+  "document": "{\n  \"update_mode\": \"off\",\n  \"mode\": \"unknown\",\n  \"legacy_pairing\": true\n}",
+  "apps": [
+    "shizuku"
+  ]
+}

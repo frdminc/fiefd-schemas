@@ -1,0 +1,7 @@
+{
+  "description": "Shizuku's bundled default profile: every key, with _meta.",
+  "document": "{\n  \"_meta\": {\n    \"name\": \"Example fleet profile\",\n    \"description\": \"Recommended defaults for unattended fleet deployments (Termux + Shizuku + wireless ADB).\",\n    \"version\": 1,\n    \"clear_existing\": false\n  },\n  \"start_on_boot\": true,\n  \"watchdog\": true,\n  \"tcp_mode\": true,\n  \"tcp_port\": 5555,\n  \"auto_disable_usb_debugging\": false,\n  \"legacy_pairing\": false,\n  \"update_mode\": \"stable\",\n  \"mode\": \"adb\"\n}",
+  "apps": [
+    "shizuku"
+  ]
+}

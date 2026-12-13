@@ -1,0 +1,7 @@
+{
+  "description": "A trailing comma. Some lenient parsers accept it; v1 does not.",
+  "document": "{\n  \"watchdog\": true,\n}",
+  "error": {
+    "layer": "parse"
+  }
+}

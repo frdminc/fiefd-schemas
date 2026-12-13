@@ -1,0 +1,7 @@
+{
+  "description": "The default profile written with CRLF line endings and tab indentation: CR and LF are ordinary JSON whitespace in a profile file.",
+  "document": "{\r\n\t\"_meta\": {\r\n\t\t\"name\": \"Example fleet profile\",\r\n\t\t\"description\": \"Recommended defaults for unattended fleet deployments (Termux + Shizuku + wireless ADB).\",\r\n\t\t\"version\": 1,\r\n\t\t\"clear_existing\": false\r\n\t},\r\n\t\"start_on_boot\": true,\r\n\t\"watchdog\": true,\r\n\t\"tcp_mode\": true,\r\n\t\"tcp_port\": 5555,\r\n\t\"auto_disable_usb_debugging\": false,\r\n\t\"legacy_pairing\": false,\r\n\t\"update_mode\": \"stable\",\r\n\t\"mode\": \"adb\"\r\n}\r\n",
+  "apps": [
+    "shizuku"
+  ]
+}

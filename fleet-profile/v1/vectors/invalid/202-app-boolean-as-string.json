@@ -1,0 +1,8 @@
+{
+  "description": "start_on_boot is the string \"true\".",
+  "document": "{\n  \"start_on_boot\": \"true\"\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

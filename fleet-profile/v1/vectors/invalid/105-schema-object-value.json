@@ -1,0 +1,7 @@
+{
+  "description": "A setting is an object.",
+  "document": "{\n  \"start_on_boot\": {\n    \"enabled\": true\n  }\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

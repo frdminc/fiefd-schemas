@@ -1,0 +1,7 @@
+{
+  "description": "A setting is an array.",
+  "document": "{\n  \"watchdog\": [\n    true\n  ]\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "description": "_meta is optional.",
+  "document": "{\n  \"tcp_port\": 5555\n}",
+  "apps": [
+    "shizuku"
+  ]
+}

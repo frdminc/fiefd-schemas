@@ -1,0 +1,7 @@
+{
+  "description": "app_version is empty.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":true,\"applied\":8,\"skipped\":0,\"errors\":[],\"message\":\"Applied 8 preferences, skipped 0\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"path\",\"app_version\":\"\"}",
+  "error": {
+    "layer": "schema"
+  }
+}

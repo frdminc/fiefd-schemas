@@ -1,0 +1,7 @@
+{
+  "description": "clear_existing is the string \"yes\".",
+  "document": "{\n  \"_meta\": {\n    \"clear_existing\": \"yes\"\n  }\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

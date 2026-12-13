@@ -9,7 +9,8 @@ Licensed under [Apache-2.0](LICENSE), so permissive and copyleft projects alike 
 | Schema | Status | What it is |
 | --- | --- | --- |
 | [`append-ledger/v1`](append-ledger/v1/README.md) | draft (frozen at `v1.0.0`) | Tamper-evident hash-chained audit records (JSON Lines, SHA-256 over RFC 8785 JCS) |
-| `fleet-profile/v1` | planned | Fleet profile `_meta`, `result_path` and `APPLY_FLEET_PROFILE` outcomes for Android fleet tools |
+| [`fleet-profile/v1`](fleet-profile/v1/README.md) | draft (frozen at `v1.0.0`) | Android fleet tool settings profiles (`APPLY_FLEET_PROFILE`): generic document plus per-app profiles, Shizuku first |
+| [`fleet-apply-report/v1`](fleet-apply-report/v1/README.md) | draft (frozen at `v1.0.0`) | The outcome report an app writes after applying a fleet profile (`last-apply.json`) |
 
 SecretSpec manifests are not defined here. Consumers vendor upstream's published `secretspec.schema.json` and pin it by SHA-256.
 

@@ -1,0 +1,7 @@
+{
+  "description": "Single-quoted strings.",
+  "document": "{'mode': 'adb'}",
+  "error": {
+    "layer": "parse"
+  }
+}
