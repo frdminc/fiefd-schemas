@@ -1,0 +1,16 @@
+{
+  "description": "mode is the legacy integer 1. Invalid for a producer; an applier normalizes it to \"adb\".",
+  "document": "{\n  \"mode\": 1\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "mode": "adb"
+    },
+    "clear_existing": false
+  }
+}

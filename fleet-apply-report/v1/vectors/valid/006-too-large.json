@@ -1,0 +1,4 @@
+{
+  "description": "The profile was longer than 65536 bytes: skipped is 0 and profile_sha256 is null because no complete profile digest is available.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":false,\"applied\":0,\"skipped\":0,\"errors\":[\"Profile too large\"],\"message\":\"Profile exceeds 64 KiB\",\"profile_sha256\":null,\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}"
+}

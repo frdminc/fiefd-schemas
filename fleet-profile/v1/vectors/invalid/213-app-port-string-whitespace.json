@@ -1,0 +1,8 @@
+{
+  "description": "tcp_port is \" 5555\" with a leading space. Not a documented spelling, so an applier rejects the whole profile (ShizukuPlus currently trims it: a known gap).",
+  "document": "{\n  \"tcp_port\": \" 5555\"\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

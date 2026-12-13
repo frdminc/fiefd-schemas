@@ -34,6 +34,7 @@ from referencing.jsonschema import DRAFT202012
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 ID_PREFIX = "https://fiefd.com/schemas/"
+HEX_RE = re.compile(r"^(?:[0-9a-f]{2})+$")
 VECTOR_NAME_RE = re.compile(r"^[0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.json$")
 LAYERS = ("parse", "schema", "contract", "hash", "chain", "app")
 
@@ -299,10 +300,9 @@ class AppendLedgerV1:
         given = vector.get("lines", vector.get("lines_hex"))
         if not isinstance(given, list) or not given or not all(isinstance(x, str) for x in given):
             return [f"{where}: 'lines' or 'lines_hex' must be a non-empty list of strings"]
-        try:
-            lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
-        except ValueError:
-            return [f"{where}: 'lines_hex' entries must be hex strings"]
+        if "lines_hex" in vector and not all(HEX_RE.match(x) for x in given):
+            return [f"{where}: 'lines_hex' entries must be lowercase hex byte pairs"]
+        lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
         records, failure = evaluate(lines, validator, cls)
         if valid:
             if failure is not None:
@@ -374,6 +374,11 @@ def _schema_errors(validator: Draft202012Validator, instance: Any) -> str | None
     return f"{path}: {errs[0].message[:200]}"
 
 
+def _same(a: Any, b: Any) -> bool:
+    """Equal as JSON: unlike ==, true is not 1."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
 class DocumentRules:
     """Schemas whose vectors are one whole JSON document: layers parse, schema, then app profiles."""
 
@@ -381,7 +386,7 @@ class DocumentRules:
 
     @classmethod
     def check(cls, vector: dict[str, Any], validator: Draft202012Validator, registry: Registry, valid: bool, where: str) -> list[str]:
-        allowed = {"description", "document", "document_hex", "apps"} if valid else {"description", "document", "document_hex", "app", "error"}
+        allowed = {"description", "document", "document_hex", "apps"} if valid else {"description", "document", "document_hex", "app", "error", "applier"}
         if not set(vector) <= allowed:
             return [f"{where}: keys must be a subset of {sorted(allowed)}"]
         if ("document" in vector) == ("document_hex" in vector):
@@ -389,15 +394,15 @@ class DocumentRules:
         given = vector.get("document", vector.get("document_hex"))
         if not isinstance(given, str):
             return [f"{where}: 'document' or 'document_hex' must be a string"]
-        try:
-            raw = bytes.fromhex(given) if "document_hex" in vector else given.encode("utf-8")
-        except ValueError:
-            return [f"{where}: 'document_hex' must be a hex string"]
+        if "document_hex" in vector and not HEX_RE.match(given):
+            return [f"{where}: 'document_hex' must be lowercase hex byte pairs"]
+        raw = bytes.fromhex(given) if "document_hex" in vector else given.encode("utf-8")
         names = vector.get("apps", []) if valid else ([vector["app"]] if "app" in vector else [])
-        if not isinstance(names, list) or any(n not in cls.apps for n in names):
+        if not isinstance(names, list) or any(not isinstance(n, str) or n not in cls.apps for n in names):
             return [f"{where}: unknown app profile; known: {sorted(cls.apps)}"]
         app_validators = {n: Draft202012Validator({"$ref": cls.apps[n]}, registry=registry) for n in names}
         failure: Reject | None = None
+        doc: Any = None
         try:
             doc = strict_parse_document(raw)
             problem = _schema_errors(validator, doc)
@@ -410,7 +415,19 @@ class DocumentRules:
         except Reject as rej:
             failure = rej
         if valid:
-            return [f"{where}: valid vector rejected: {failure}"] if failure else []
+            if failure:
+                return [f"{where}: valid vector rejected: {failure}"]
+            settings = {k: v for k, v in doc.items() if not k.startswith("_")}
+            clear = doc.get("_meta", {}).get("clear_existing", False)
+            for name in names:
+                outcome = cls.applier(doc, name, registry)
+                if not _same(outcome, ("apply", settings, clear)):
+                    return [f"{where}: the {name} applier model gives {outcome}, expected it to apply the document as written"]
+            return []
+        parsed = failure is None or failure.layer != "parse"
+        problems = cls.check_applier(vector, doc if parsed else None, registry, where)
+        if problems:
+            return problems
         expected = vector.get("error")
         if not isinstance(expected, dict) or set(expected) != {"layer"} or expected["layer"] not in ("parse", "schema", "app"):
             return [f"{where}: 'error' must be {{\"layer\": \"parse\" | \"schema\" | \"app\"}}"]
@@ -423,8 +440,68 @@ class DocumentRules:
         return []
 
 
+    @classmethod
+    def applier(cls, doc: Any, app: str, registry: Registry) -> tuple:
+        return ("reject", "no applier model")
+
+    @classmethod
+    def check_applier(cls, vector: dict[str, Any], doc: Any, registry: Registry, where: str) -> list[str]:
+        """An invalid vector is rejected by every applier unless 'applier' says one applies a normalized result."""
+        spec = vector.get("applier")
+        if spec is not None:
+            if not isinstance(spec, dict) or spec.get("app") not in cls.apps or spec.get("result") != "apply":
+                return [f"{where}: 'applier' must be {{\"app\": <known app>, \"result\": \"apply\", \"settings\": {{...}}, \"clear_existing\": <bool>}}"]
+            if set(spec) != {"app", "result", "settings", "clear_existing"}:
+                return [f"{where}: 'applier' gives exactly app, result, settings and clear_existing"]
+        for app in cls.apps:
+            outcome = cls.applier(doc, app, registry) if doc is not None else ("reject", "parse")
+            if spec is not None and spec["app"] == app:
+                if not _same(outcome, ("apply", spec["settings"], spec["clear_existing"])):
+                    return [f"{where}: the {app} applier model gives {outcome}, expected {spec}"]
+            elif outcome[0] != "reject":
+                return [f"{where}: the {app} applier model applies {outcome[1:]}, but this vector expects rejection"]
+        return []
+
+
+# The documented legacy spellings a Shizuku applier normalizes (fleet-profile/v1/README.md), and no others.
+_SHIZUKU_MODE: dict[Any, str] = {"unknown": "unknown", "none": "unknown", "root": "root", "adb": "adb", -1: "unknown", 0: "root", 1: "adb"}
+_SHIZUKU_UPDATE: dict[Any, str] = {"off": "off", "stable": "stable", "beta": "dev", "dev": "dev", 0: "off", 1: "stable", 2: "dev"}
+_DIGITS_RE = re.compile(r"^[0-9]{1,5}$")
+
+
+def _normalize_shizuku(settings: dict[str, Any]) -> dict[str, Any]:
+    out = dict(settings)
+    for key, table in (("mode", _SHIZUKU_MODE), ("update_mode", _SHIZUKU_UPDATE)):
+        if key not in out or isinstance(out[key], bool):
+            continue
+        value = out[key]
+        if isinstance(value, str):
+            value = value.lower() if value.isascii() else None
+        if value in table:
+            out[key] = table[value]
+    port = out.get("tcp_port")
+    if isinstance(port, str) and _DIGITS_RE.match(port):
+        out["tcp_port"] = int(port)
+    return out
+
+
 class FleetProfileV1(DocumentRules):
     apps = {"shizuku": "https://fiefd.com/schemas/fleet-profile/v1/schema.json#shizuku"}
+    normalizers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {"shizuku": _normalize_shizuku}
+
+    @classmethod
+    def applier(cls, doc: Any, app: str, registry: Registry) -> tuple:
+        """Reference model of the applier procedure in fleet-profile/v1/README.md, steps 2 to 5."""
+        if "_meta" in doc and not isinstance(doc["_meta"], dict):
+            return ("reject", "_meta is not an object")
+        clear = doc.get("_meta", {}).get("clear_existing", False)
+        if not isinstance(clear, bool):
+            return ("reject", "clear_existing is not a boolean")
+        settings = cls.normalizers[app]({k: v for k, v in doc.items() if not k.startswith("_")})
+        problem = _schema_errors(Draft202012Validator({"$ref": cls.apps[app]}, registry=registry), settings)
+        if problem:
+            return ("reject", problem)
+        return ("apply", settings, clear)
 
 
 class FleetApplyReportV1(DocumentRules):

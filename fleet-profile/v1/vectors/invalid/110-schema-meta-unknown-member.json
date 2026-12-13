@@ -1,0 +1,15 @@
+{
+  "description": "_meta has a member v1 does not define. Invalid for a producer; an applier ignores it, honours clear_existing and applies mode.",
+  "document": "{\n  \"_meta\": {\n    \"owner\": \"fleet\",\n    \"clear_existing\": true\n  },\n  \"mode\": \"adb\"\n}",
+  "error": {
+    "layer": "schema"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "mode": "adb"
+    },
+    "clear_existing": true
+  }
+}

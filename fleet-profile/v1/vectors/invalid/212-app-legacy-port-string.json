@@ -1,0 +1,17 @@
+{
+  "description": "tcp_port is the digit string \"5555\". Invalid for a producer; an applier normalizes it to 5555.",
+  "document": "{\n  \"tcp_port\": \"5555\",\n  \"tcp_mode\": true\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "tcp_port": 5555,
+      "tcp_mode": true
+    },
+    "clear_existing": false
+  }
+}
