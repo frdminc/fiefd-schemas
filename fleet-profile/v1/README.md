@@ -87,7 +87,7 @@ So an applier MUST apply every valid document, and it also applies some document
 ### Implementations
 
 - **ShizukuPlus** (`frdminc/ShizukuPlus`, branch `feat/tendcf-integration-20261129` at `33bd852`, `FleetProfileApplier.kt`) is the reference applier. It follows steps 2–6, with these known gaps against steps 1 and 4:
-  - It parses with Android's `org.json`, which is lenient, so it may accept some parse-layer vectors (for example comments or single-quoted strings). Which ones has not been measured. It rejects duplicate keys.
+  - It parses with Android's `org.json`, which is lenient, so it may accept some parse-layer vectors (for example comments or single-quoted strings). Which ones has not been measured. It also keeps the last value of a duplicate key (`JSONObject.put` replaces the earlier one), so it applies vector 004 as `mode` `"root"`. The strict duplicate-key rule in section 1 stands.
   - It normalizes more than step 4 allows: it trims whitespace around a `tcp_port` string and accepts a leading `+` (vector 213), and its letter-case folding is Unicode, not ASCII.
 
   It conforms once it checks the bytes with a strict parser first and narrows its normalization. A ShizukuPlus JVM test that runs these vectors (fiefd `docs/03` §3.3) is planned; until it runs, no conformance claim is made for any Android build.

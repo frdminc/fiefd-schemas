@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fiefd.com/schemas/fleet-apply-report/v1/schema.json",
   "title": "fleet-apply-report v1",
-  "description": "The outcome of one fleet profile apply, which an app writes atomically to a well-known file (Shizuku: fleet/last-apply.json under its external files dir on API 30+, its internal files dir on API 29 and below) so that a deploy or health probe can read it, for example over adb. A reader checks freshness (ts and profile_sha256) before trusting success; see README.md. It never contains profile contents or secrets. The parse rules in README.md are normative too. $id is an identifier, not a download location.",
+  "description": "The outcome of one fleet profile apply, which an app writes atomically to a well-known file (Shizuku: fleet/last-apply.json under its external files dir on API 30+, its internal files dir on API 29 and below) so that a deploy or health probe can read it, for example over adb. A reader needs independent evidence that a report is new (device-clock T0 and serialized applies; README.md, Reading the report) before trusting success. It never contains profile contents or secrets. The parse rules in README.md are normative too. $id is an identifier, not a download location.",
   "type": "object",
   "required": ["schema", "ts", "success", "applied", "skipped", "errors", "message", "profile_sha256", "source", "app_version"],
   "additionalProperties": false,

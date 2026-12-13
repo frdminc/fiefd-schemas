@@ -77,7 +77,7 @@ _INT_TOKEN_RE = re.compile(r"^(?:0|-?[1-9][0-9]{0,15})$")
 def _int_token(token: str) -> int:
     # Checked on the token itself, before any conversion, so every language
     # rejects the same inputs: no -0, no leading zeros, at most 16 digits.
-    if not _INT_TOKEN_RE.match(token):
+    if not _INT_TOKEN_RE.fullmatch(token):
         raise Reject("parse", f"integer token {token[:24]!r} is not allowed")
     value = int(token)
     if not -MAX_SAFE_INT <= value <= MAX_SAFE_INT:
@@ -300,7 +300,7 @@ class AppendLedgerV1:
         given = vector.get("lines", vector.get("lines_hex"))
         if not isinstance(given, list) or not given or not all(isinstance(x, str) for x in given):
             return [f"{where}: 'lines' or 'lines_hex' must be a non-empty list of strings"]
-        if "lines_hex" in vector and not all(HEX_RE.match(x) for x in given):
+        if "lines_hex" in vector and not all(HEX_RE.fullmatch(x) for x in given):
             return [f"{where}: 'lines_hex' entries must be lowercase hex byte pairs"]
         lines = [bytes.fromhex(x) for x in given] if "lines_hex" in vector else [x.encode("utf-8") for x in given]
         records, failure = evaluate(lines, validator, cls)
@@ -358,7 +358,7 @@ def evaluate(lines: list[bytes], validator: Draft202012Validator, rules_cls: typ
 
 def check_vector(path: Path, validator: Draft202012Validator, registry: Registry, rules_cls: type, valid: bool) -> list[str]:
     where = str(path.relative_to(ROOT))
-    if not VECTOR_NAME_RE.match(path.name):
+    if not VECTOR_NAME_RE.fullmatch(path.name):
         return [f"{where}: file name must look like 001-short-name.json"]
     vector = load_json_file(path)
     if not isinstance(vector, dict) or "description" not in vector:
@@ -394,7 +394,7 @@ class DocumentRules:
         given = vector.get("document", vector.get("document_hex"))
         if not isinstance(given, str):
             return [f"{where}: 'document' or 'document_hex' must be a string"]
-        if "document_hex" in vector and not HEX_RE.match(given):
+        if "document_hex" in vector and not HEX_RE.fullmatch(given):
             return [f"{where}: 'document_hex' must be lowercase hex byte pairs"]
         raw = bytes.fromhex(given) if "document_hex" in vector else given.encode("utf-8")
         names = vector.get("apps", []) if valid else ([vector["app"]] if "app" in vector else [])
@@ -448,8 +448,8 @@ class DocumentRules:
     def check_applier(cls, vector: dict[str, Any], doc: Any, registry: Registry, where: str) -> list[str]:
         """An invalid vector is rejected by every applier unless 'applier' says one applies a normalized result."""
         spec = vector.get("applier")
-        if spec is not None:
-            if not isinstance(spec, dict) or spec.get("app") not in cls.apps or spec.get("result") != "apply":
+        if "applier" in vector:
+            if not isinstance(spec, dict) or not isinstance(spec.get("app"), str) or spec["app"] not in cls.apps or spec.get("result") != "apply":
                 return [f"{where}: 'applier' must be {{\"app\": <known app>, \"result\": \"apply\", \"settings\": {{...}}, \"clear_existing\": <bool>}}"]
             if set(spec) != {"app", "result", "settings", "clear_existing"}:
                 return [f"{where}: 'applier' gives exactly app, result, settings and clear_existing"]
@@ -472,15 +472,15 @@ _DIGITS_RE = re.compile(r"^[0-9]{1,5}$")
 def _normalize_shizuku(settings: dict[str, Any]) -> dict[str, Any]:
     out = dict(settings)
     for key, table in (("mode", _SHIZUKU_MODE), ("update_mode", _SHIZUKU_UPDATE)):
-        if key not in out or isinstance(out[key], bool):
-            continue
-        value = out[key]
-        if isinstance(value, str):
-            value = value.lower() if value.isascii() else None
+        value = out.get(key)
+        if isinstance(value, str) and value.isascii():
+            value = value.lower()
+        elif not isinstance(value, int) or isinstance(value, bool):
+            continue  # Only strings and non-boolean integers have legacy spellings.
         if value in table:
             out[key] = table[value]
     port = out.get("tcp_port")
-    if isinstance(port, str) and _DIGITS_RE.match(port):
+    if isinstance(port, str) and _DIGITS_RE.fullmatch(port):
         out["tcp_port"] = int(port)
     return out
 

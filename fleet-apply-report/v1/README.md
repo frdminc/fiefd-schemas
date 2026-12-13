@@ -8,17 +8,18 @@ v1 codifies the `last-apply.json` report that ShizukuTendCF and ShizukuPlus alre
 
 - Write it atomically: write a sibling temporary file, sync it, then rename it over the report, so a reader sees either the whole old report or the whole new one.
 - A failure to write the report never changes the outcome of the apply.
-- Every bound in [Fields](#fields) is a producer requirement. A producer MUST truncate or replace text that would exceed one, rather than write an invalid report.
+- Every bound in [Fields](#fields) is a producer requirement. A producer MUST replace text that would exceed one with a fixed string, or truncate it at a code point boundary, rather than write an invalid report.
 - The report never contains profile contents, setting values or secrets.
 
 ## Reading the report
 
-A report only describes the last apply whose report was written. If a later apply could not write its report, the file still holds the earlier outcome, which may be a success. So a reader that sent a profile MUST check that the report is fresh before trusting `success`:
+A report only describes the last apply whose report was written. If a later apply could not write its report, the file still holds the earlier outcome, which may be a success for the same bytes in the same second. Matching `ts` against the host's clock and `profile_sha256` against the bytes sent cannot tell those two attempts apart. So a reader that sent a profile MUST have independent evidence that the report is new before it trusts `success`:
 
-- `ts` is not earlier than the time it sent the profile, allowing for clock skew between hosts; and
-- `profile_sha256` equals the SHA-256 of the bytes it sent.
+1. **Serialize.** Send at most one profile to an app at a time, and send nothing else to it until this procedure ends.
+2. **Before sending**, read the device's own clock in Unix seconds, *T0* (for example `adb shell date +%s`), and read the current report, if any. If that report's `ts` is *T0* or later, wait until the device clock passes it and read *T0* again.
+3. **After sending**, accept a report only if it is valid, its `ts` is *T0* or later, and its `profile_sha256` equals the SHA-256 of the bytes sent. Every earlier report has a `ts` before *T0*, so it cannot pass.
 
-If either check fails, or the report is missing or invalid, the reader MUST treat the outcome as unknown, not as success.
+If the reader cannot follow these steps (for example it cannot read the device clock, or another sender may be active), or no accepted report appears, it MUST treat the outcome as unknown, not as success. A device clock that steps backward during the procedure can defeat step 3; a reader that sees the device clock go backward MUST also treat the outcome as unknown.
 
 ## Parse
 
@@ -43,7 +44,9 @@ All ten fields are required, and no others are allowed. See [`schema.json`](sche
 
 `errors` and `message` are free text for people, kept for compatibility. Tools MUST decide on `success`, never on this text. Producers MUST NOT echo profile values into it. No string contains a C0 control character or DEL. A later major version may replace the free text with closed error codes.
 
-**Known gap:** ShizukuPlus (`feat/tendcf-integration-20261129` at `33bd852`) writes a setter's exception message into `errors` as `"<key>: <message>"` without bounding its length, so a long exception message could make a report invalid. It conforms once it truncates that text. Its other errors and messages are fixed strings.
+Producers MUST NOT copy diagnostic text they do not control (exception messages, file paths, URIs) into `errors` or `message` unchecked. They MUST replace any such text that contains a control character or would break a bound with a fixed string, and MUST check the bounds on the final document, including the 65536-byte limit on its encoded size.
+
+**Known gap:** ShizukuPlus (`feat/tendcf-integration-20261129` at `33bd852`) does not yet do this. Exception text reaches the report unchecked in three places: a setter failure is recorded as `"<key>: <message>"` in `errors`; `FleetProfileActivity.handleIntent` copies any other exception's message into both `errors` and `message`; and a refused path puts the allowed directories into `message`. An exception message may be long or contain a line feed, either of which makes the report invalid. It conforms once it replaces unsafe diagnostics and checks the encoded size.
 
 ## Vectors
 
