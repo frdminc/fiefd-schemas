@@ -1,0 +1,8 @@
+{
+  "description": "mode is \"sideload\".",
+  "document": "{\n  \"mode\": \"sideload\"\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

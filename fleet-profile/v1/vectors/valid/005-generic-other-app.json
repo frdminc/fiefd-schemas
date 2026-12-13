@@ -1,0 +1,4 @@
+{
+  "description": "A profile for some other app: generic setting keys with boolean, integer and string values. Valid v1, but not for the Shizuku app profile.",
+  "document": "{\n  \"_meta\": {\n    \"name\": \"Other app\",\n    \"version\": 3\n  },\n  \"auto_update\": true,\n  \"channel\": \"stable\",\n  \"max_parallel\": 2\n}"
+}

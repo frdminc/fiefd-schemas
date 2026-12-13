@@ -1,0 +1,4 @@
+{
+  "description": "_meta failed the applier's checks: rejected as a whole, skipped is 1, and the digest of the bytes read is present.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":false,\"applied\":0,\"skipped\":1,\"errors\":[\"Invalid metadata\"],\"message\":\"Invalid fleet profile\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}"
+}

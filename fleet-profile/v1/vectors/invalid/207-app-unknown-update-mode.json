@@ -1,0 +1,8 @@
+{
+  "description": "update_mode is \"nightly\".",
+  "document": "{\n  \"update_mode\": \"nightly\"\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

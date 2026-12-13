@@ -1,0 +1,8 @@
+{
+  "description": "A key the Shizuku app profile does not define. Shizuku rejects the whole profile.",
+  "document": "{\n  \"watchdog\": true,\n  \"kiosk_mode\": true\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

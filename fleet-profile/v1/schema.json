@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fiefd.com/schemas/fleet-profile/v1/schema.json",
+  "title": "fleet-profile v1 document",
+  "description": "A fleet profile: one JSON object that an Android fleet tool applies to its settings, for example through an APPLY_FLEET_PROFILE intent. The root schema is the generic document every app shares. App profiles in $defs (such as #shizuku) fix one app's setting keys. The parse rules in README.md are normative too. $id is an identifier, not a download location: consumers resolve it from a vendored, lock-verified copy in an offline registry with remote retrieval disabled.",
+  "type": "object",
+  "propertyNames": {
+    "description": "_meta, or a lowercase setting key. Other keys starting with _ are reserved: producers must not write them, and appliers drop them before validating settings (README.md, Applying a profile).",
+    "allOf": [
+      { "$ref": "#/$defs/asciiString" },
+      { "anyOf": [{ "const": "_meta" }, { "pattern": "^[a-z][a-z0-9_]{0,63}$" }] }
+    ]
+  },
+  "properties": {
+    "_meta": { "$ref": "#/$defs/meta" }
+  },
+  "additionalProperties": { "$ref": "#/$defs/settingValue" },
+  "$defs": {
+    "safeString": {
+      "description": "At most 256 code points, with no C0 control character and no DEL. The not-pattern is unanchored on purpose: it also rejects a trailing newline, which some regex engines let a final $ accept.",
+      "type": "string",
+      "maxLength": 256,
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+    },
+    "asciiString": {
+      "description": "A safeString of printable ASCII only (U+0020 to U+007E). The unanchored not-pattern makes pattern checks independent of how a regex engine treats $ before line terminators such as U+0085, U+2028 or U+2029.",
+      "allOf": [
+        { "$ref": "#/$defs/safeString" },
+        { "not": { "pattern": "[^\\u0020-\\u007e]" } }
+      ]
+    },
+    "safeInteger": {
+      "description": "An integer in the interoperable range of RFC 8785 / I-JSON. The parse layer requires a plain integer token.",
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "meta": {
+      "description": "Optional metadata. name, description and version are informational: producers write them with these types, and appliers ignore them, checking only that _meta is an object and clear_existing a boolean. clear_existing, if true, resets every setting the app's profile can set to its default before the profile's settings are applied.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/safeString" },
+        "description": {
+          "type": "string",
+          "maxLength": 1024,
+          "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+        },
+        "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "clear_existing": { "type": "boolean", "default": false }
+      }
+    },
+    "settingValue": {
+      "description": "Setting values are booleans, integers or short strings. Objects, arrays, null and fractions are not allowed.",
+      "anyOf": [
+        { "type": "boolean" },
+        { "$ref": "#/$defs/safeInteger" },
+        { "$ref": "#/$defs/safeString" }
+      ]
+    },
+    "shizuku": {
+      "$anchor": "shizuku",
+      "title": "Shizuku app profile (ShizukuPlus / ShizukuTendCF)",
+      "description": "The setting keys Shizuku's fleet profile applier accepts, written in canonical form. A document conforms to this app profile if it is valid against the root schema and against this definition. A Shizuku applier normalizes the documented legacy spellings before validating (README.md); producers must not write them.",
+      "allOf": [{ "$ref": "#" }],
+      "type": "object",
+      "propertyNames": {
+        "enum": ["_meta", "mode", "start_on_boot", "watchdog", "tcp_mode", "tcp_port", "auto_disable_usb_debugging", "legacy_pairing", "update_mode"]
+      },
+      "properties": {
+        "mode": { "description": "How Shizuku starts.", "enum": ["unknown", "root", "adb"] },
+        "start_on_boot": { "type": "boolean" },
+        "watchdog": { "type": "boolean" },
+        "tcp_mode": { "type": "boolean" },
+        "tcp_port": { "description": "ADB TCP port.", "type": "integer", "minimum": 1, "maximum": 65535 },
+        "auto_disable_usb_debugging": { "type": "boolean" },
+        "legacy_pairing": { "type": "boolean" },
+        "update_mode": { "description": "Self-update: off, or on with the stable or dev channel.", "enum": ["off", "stable", "dev"] }
+      }
+    }
+  }
+}

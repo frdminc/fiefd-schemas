@@ -1,0 +1,7 @@
+{
+  "description": "mode is an empty array. An applier normalizes only strings and integers, so it rejects the whole profile.",
+  "document": "{\n  \"mode\": []\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

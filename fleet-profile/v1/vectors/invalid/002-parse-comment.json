@@ -1,0 +1,7 @@
+{
+  "description": "A // comment. Some lenient parsers accept it; v1 does not.",
+  "document": "{\n  // keep the watchdog on\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "parse"
+  }
+}

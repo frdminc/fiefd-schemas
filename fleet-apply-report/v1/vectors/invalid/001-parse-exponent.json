@@ -1,0 +1,7 @@
+{
+  "description": "ts is written in exponent form.",
+  "document": "{\"schema\":1,\"ts\":1.79712e9,\"success\":true,\"applied\":8,\"skipped\":0,\"errors\":[],\"message\":\"Applied 8 preferences, skipped 0\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}",
+  "error": {
+    "layer": "parse"
+  }
+}

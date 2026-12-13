@@ -1,0 +1,15 @@
+{
+  "description": "_meta.version is 0. Invalid for a producer; an applier ignores informational _meta members and still applies watchdog.",
+  "document": "{\n  \"_meta\": {\n    \"version\": 0\n  },\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "schema"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "watchdog": true
+    },
+    "clear_existing": false
+  }
+}

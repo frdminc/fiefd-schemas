@@ -1,0 +1,4 @@
+{
+  "description": "The profile was read but rejected as a whole, so nothing was applied.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":false,\"applied\":0,\"skipped\":1,\"errors\":[\"Invalid profile key or value\"],\"message\":\"Invalid fleet profile\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"uri\",\"app_version\":\"13.6.0.r1234-plus\"}"
+}

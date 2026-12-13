@@ -1,0 +1,15 @@
+{
+  "description": "_future is a reserved key that v1 does not define. Invalid for a producer; an applier drops it and still applies watchdog.",
+  "document": "{\n  \"_future\": 0,\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "schema"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "watchdog": true
+    },
+    "clear_existing": false
+  }
+}

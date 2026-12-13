@@ -1,0 +1,7 @@
+{
+  "description": "tcp_port is \"12345\" followed by a line feed. Not a documented spelling: some regex engines let a final $ accept the line feed, but an applier rejects the whole profile.",
+  "document": "{\n  \"tcp_port\": \"12345\\n\"\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

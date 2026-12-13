@@ -1,0 +1,4 @@
+{
+  "description": "The profile was read in full but did not parse: skipped is 0 and the digest is present.",
+  "document": "{\"schema\":1,\"ts\":1797120000,\"success\":false,\"applied\":0,\"skipped\":0,\"errors\":[\"Invalid JSON\"],\"message\":\"Profile parse failed: invalid JSON\",\"profile_sha256\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"source\":\"path\",\"app_version\":\"13.6.0.r1234-plus\"}"
+}

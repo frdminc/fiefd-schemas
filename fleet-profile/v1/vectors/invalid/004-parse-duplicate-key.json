@@ -1,0 +1,7 @@
+{
+  "description": "mode appears twice; which value wins would depend on the parser.",
+  "document": "{\"mode\": \"adb\", \"mode\": \"root\"}",
+  "error": {
+    "layer": "parse"
+  }
+}

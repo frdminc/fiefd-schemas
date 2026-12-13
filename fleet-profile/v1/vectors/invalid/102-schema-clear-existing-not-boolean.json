@@ -1,0 +1,7 @@
+{
+  "description": "clear_existing is the string \"yes\". An applier rejects the whole profile too, before it applies watchdog.",
+  "document": "{\n  \"_meta\": {\n    \"clear_existing\": \"yes\"\n  },\n  \"watchdog\": true\n}",
+  "error": {
+    "layer": "schema"
+  }
+}

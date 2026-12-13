@@ -1,0 +1,7 @@
+{
+  "description": "The file is an array, not an object.",
+  "document": "[{\"watchdog\": true}]",
+  "error": {
+    "layer": "parse"
+  }
+}

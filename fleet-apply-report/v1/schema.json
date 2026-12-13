@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fiefd.com/schemas/fleet-apply-report/v1/schema.json",
+  "title": "fleet-apply-report v1",
+  "description": "The outcome of one fleet profile apply, which an app writes atomically to a well-known file (Shizuku: fleet/last-apply.json under its external files dir on API 30+, its internal files dir on API 29 and below) so that a deploy or health probe can read it, for example over adb. A reader needs independent evidence that a report is new (device-clock T0 and serialized applies; README.md, Reading the report) before trusting success. It never contains profile contents or secrets. The parse rules in README.md are normative too. $id is an identifier, not a download location.",
+  "type": "object",
+  "required": ["schema", "ts", "success", "applied", "skipped", "errors", "message", "profile_sha256", "source", "app_version"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "description": "Report format version. Always 1.", "const": 1 },
+    "ts": { "description": "When the apply finished, in Unix seconds.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "success": { "description": "True only if the profile was read, valid, and every setting was applied.", "type": "boolean" },
+    "applied": { "description": "Number of settings applied.", "type": "integer", "minimum": 0, "maximum": 65536 },
+    "skipped": { "description": "Number of settings not applied: 1 when the _meta or setting checks rejected the profile, the failed settings after a partial apply, 0 when the profile was never parsed.", "type": "integer", "minimum": 0, "maximum": 65536 },
+    "errors": {
+      "description": "Short error descriptions, for people. They are free text: tools branch on success, never on this text. They must not echo profile values.",
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/text", "maxLength": 512 }
+    },
+    "message": { "description": "One-line summary, for people. Free text, as for errors.", "$ref": "#/$defs/text", "maxLength": 1024 },
+    "profile_sha256": {
+      "description": "Lowercase hex SHA-256 of the complete profile bytes as read (present even if they failed to parse), or null when no complete profile digest is available. The key is always present.",
+      "anyOf": [
+        { "type": "string", "pattern": "^[0-9a-f]{64}$", "not": { "pattern": "[^0-9a-f]" } },
+        { "type": "null" }
+      ]
+    },
+    "source": { "description": "How the profile was passed: a file path, or a content or file URI.", "enum": ["path", "uri"] },
+    "app_version": {
+      "description": "The applying app's version name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "not": { "pattern": "[^\\u0020-\\u007e]" }
+    }
+  },
+  "$defs": {
+    "text": {
+      "description": "Free text with no C0 control character and no DEL (unanchored check).",
+      "type": "string",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+    }
+  }
+}

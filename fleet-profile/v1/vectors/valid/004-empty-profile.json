@@ -1,0 +1,7 @@
+{
+  "description": "An empty profile is valid and changes nothing.",
+  "document": "{}",
+  "apps": [
+    "shizuku"
+  ]
+}

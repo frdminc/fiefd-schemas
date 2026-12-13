@@ -1,0 +1,7 @@
+{
+  "description": "clear_existing resets every Shizuku setting to its default, then sets mode.",
+  "document": "{\n  \"_meta\": {\n    \"clear_existing\": true\n  },\n  \"mode\": \"root\"\n}",
+  "apps": [
+    "shizuku"
+  ]
+}

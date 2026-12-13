@@ -1,0 +1,16 @@
+{
+  "description": "mode is \"None\": another case and the legacy word. Invalid for a producer; an applier normalizes it to \"unknown\".",
+  "document": "{\n  \"mode\": \"None\"\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "mode": "unknown"
+    },
+    "clear_existing": false
+  }
+}

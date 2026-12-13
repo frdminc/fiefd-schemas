@@ -1,0 +1,8 @@
+{
+  "description": "mode is the integer 2, which is not a launch method.",
+  "document": "{\n  \"mode\": 2\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  }
+}

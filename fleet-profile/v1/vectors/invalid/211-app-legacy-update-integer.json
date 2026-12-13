@@ -1,0 +1,16 @@
+{
+  "description": "update_mode is the legacy integer 2. Invalid for a producer; an applier normalizes it to \"dev\".",
+  "document": "{\n  \"update_mode\": 2\n}",
+  "app": "shizuku",
+  "error": {
+    "layer": "app"
+  },
+  "applier": {
+    "app": "shizuku",
+    "result": "apply",
+    "settings": {
+      "update_mode": "dev"
+    },
+    "clear_existing": false
+  }
+}

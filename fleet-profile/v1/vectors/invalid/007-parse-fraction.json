@@ -1,0 +1,7 @@
+{
+  "description": "tcp_port is written 5555.0. Numbers must be plain integers.",
+  "document": "{\"tcp_port\": 5555.0}",
+  "error": {
+    "layer": "parse"
+  }
+}
