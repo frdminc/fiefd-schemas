@@ -28,6 +28,8 @@ tools/check_vectors.py             checks every schema and vector, offline
 
 `v<N>` semantics freeze at the first `vN.0.0` tag. After that, a breaking change means a new `v<N+1>/` directory, never an edit. Until then the schemas are drafts and may change.
 
+The current release is the [`v0.1.0` pre-release](https://github.com/frdminc/fiefd-schemas/releases/tag/v0.1.0) (published 2026-12-12 ET, commit `dbea78e`, with a `SHA256SUMS` asset); the schemas stay drafts until `v1.0.0`.
+
 Releases are `vX.Y.Z` tags, protected by a tag ruleset that blocks deletion and updates. Each release lists a `SHA256SUMS` file as a convenience. Repository admins can bypass a ruleset, and `SHA256SUMS` is unsigned, so neither is a trust anchor: the consumer's lock file is.
 
 ## Using these files
@@ -37,13 +39,15 @@ Vendor, do not depend. Copy the files you need into your repository: for example
 ```json
 {
   "repo": "https://github.com/frdminc/fiefd-schemas",
-  "tag": "v1.0.0",
+  "tag": "v0.1.0",
   "commit": "<40-hex commit the tag pointed to when you vendored>",
   "files": {
     "append-ledger/v1/schema.json": "sha256:<64 lowercase hex>"
   }
 }
 ```
+
+`v0.1.0` is the current pre-release tag; `v1.0.0` is illustrative and should be used only once that release exists.
 
 Then:
 
@@ -66,4 +70,4 @@ CI also runs `reuse lint` and `zizmor`. Every tool is installed from a hash-lock
 
 ## Contributing
 
-Pull requests are limited to collaborators until fiefd's contributor agreement is in place. Report security issues privately through GitHub's private vulnerability reporting.
+Pull requests are limited to collaborators until fiefd's contributor agreement is in place. Report security issues privately through GitHub's private vulnerability reporting; see [SECURITY.md](SECURITY.md).
